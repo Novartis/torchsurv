@@ -13,9 +13,10 @@ Version 0.2.0
 ### Bug Fixes
 
 * Preserve small nonzero Weibull survival probabilities by evaluating the exponential survival function directly rather than subtracting the CDF from one.
-
+* Fixed the concordance index failing with IPCW weights when ``time`` is float64 or integer, or the weights are in another dtype than ``time`` (#173)
 * Fixed IPCW device mismatch issue (#147)
 * Fixed the Brier score zero-standard-error warning, which tested the reduced vector rather than each element and so only fired when every standard error was zero (#167)
+* Fixed the bootstrap confidence interval of the concordance index with IPCW weights, which resampled subjects but not their weights (#172)
 
 ### Core Refactoring
 

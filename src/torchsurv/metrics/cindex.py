@@ -703,6 +703,7 @@ class ConcordanceIndex:
         assert self.estimate is not None
         assert self.event is not None
         assert self.time is not None
+        assert self.weight is not None
         # Get the bootstrap samples of concordance index
         for _ in range(n_bootstraps):
             if metric == "p_value":  # bootstrap samples given null distribution (cindex = 0.5)
@@ -733,7 +734,7 @@ class ConcordanceIndex:
                         self.estimate[index, :][:, index],
                         self.event[index],
                         self.time[index],
-                        self.weight,
+                        self.weight[index],
                         self.tmax,
                         instate=False,
                     )
@@ -847,12 +848,14 @@ class ConcordanceIndex:
         """Obtain subject-specific weight."""
 
         # If weight is not provided, use ones instead.
-        weight_updated = torch.zeros_like(time)
+        # Promote so that integer time, or weights in another float dtype, can be stored.
+        dtype = time.dtype if weight is None else torch.promote_types(time.dtype, weight.dtype)
+        weight_updated = torch.zeros_like(time, dtype=dtype)
 
         # If tmax is provided, truncate time after tmax (mask = False)
         masks = torch.ones_like(time).bool() if tmax is None else time < tmax
         weight_updated[masks] = (
-            torch.tensor(1.0, dtype=weight_updated.dtype, device=time.device) if weight is None else weight[masks]
+            torch.tensor(1.0, dtype=dtype, device=time.device) if weight is None else weight[masks].to(dtype)
         )
 
         return weight_updated
