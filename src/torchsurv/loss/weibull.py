@@ -176,12 +176,18 @@ def survival_function_weibull(
         log_shape = log_shape.unsqueeze(1).expand(time.shape)  # expand across columns
 
     distribution = torch.distributions.weibull.Weibull(torch.exp(log_scale), torch.exp(log_shape))
+    # Undo PyTorch's scale and power transforms: z = (time / scale) ** shape.
+    z = time
     for transform in reversed(distribution.transforms):
-        time = transform.inv(time)
+        z = transform.inv(z)
     if distribution._validate_args:
-        distribution.base_dist._validate_sample(time)
-    survival = torch.exp(-distribution.base_dist.rate * time)
-    # Match the CDF's zero-sign correction for degenerate transforms.
+        # Validate the transformed input just as TransformedDistribution.cdf does.
+        distribution.base_dist._validate_sample(z)
+    # The Weibull base distribution is Exp(rate=1). Scale and shape are in z,
+    # not in the rate. Evaluating exp(-z) directly avoids rounding the CDF to one.
+    survival = torch.exp(-distribution.base_dist.rate * z)
+    # Match PyTorch's CDF correction when a transform's sign is zero, e.g.
+    # the reciprocal shape underflows to zero. Keep any NaN from the transforms.
     sign = distribution.scale.sign() * distribution.concentration_reciprocal.sign()
     return torch.where(sign == 0, 0.5 + 0.0 * survival, survival)
 
