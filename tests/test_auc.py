@@ -126,7 +126,25 @@ class TestAUC:
             assert np.allclose(
                 auc_cd_se.numpy(),
                 np.array(auc_cd_Uno_se_timeROC),
-                rtol=1e-1,
+                rtol=2e-2,  # tied times: R weights cases by 1 / G(T_i-), torchsurv by 1 / G(T_i)
+                atol=1e-8,
+            )
+
+            # riskRegression, at all event times
+            new_time = torch.tensor(benchmark_auc["times"], dtype=torch.float32)
+            auc(
+                estimate,
+                test_event,
+                test_time,
+                auc_type="cumulative",
+                weight=ipcw,
+                weight_new_time=get_ipcw(test_event, test_time, new_time),
+                new_time=new_time,
+            )
+            assert np.allclose(
+                auc._auc_se().numpy(),
+                np.array(benchmark_auc["auc_cd_Uno_se_riskRegression"]),
+                rtol=1e-2,  # tied times, as above
                 atol=1e-8,
             )
 

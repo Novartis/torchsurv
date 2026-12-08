@@ -62,7 +62,7 @@ get_auc <- function(TR, TE, train.fit) {
   times_se <- quantile(times, probs = seq(0.2, 0.8, 0.1))
 
   # TimeROC: Uno's AUC C/D
-  auc_cd_Uno_timeROC <- timeROC_DEBUG(
+  auc_cd_Uno_timeROC <- timeROC::timeROC(
     T = TE$time,
     delta = TE$status,
     marker = lpnew,
@@ -73,7 +73,7 @@ get_auc <- function(TR, TE, train.fit) {
   )$AUC
 
   # TimeROC: standard error of Uno's AUC C/D
-  auc_cd_Uno_se_timeROC <- timeROC_DEBUG(
+  auc_cd_Uno_se_timeROC <- timeROC::timeROC(
     T = TE$time,
     delta = TE$status,
     marker = lpnew,
@@ -126,38 +126,6 @@ get_auc <- function(TR, TE, train.fit) {
   ))
 }
 
-# bugfix timeROC function
-bugfix_TimeROC_compute_iid_decomposition <- function() {
-  timeROC_DEBUG <<- timeROC::timeROC
-  compute_iid_decomposition_DEBUG <<- timeROC:::compute_iid_decomposition
-  compute_iid_decomposition_survival_DEBUG <<- timeROC:::compute_iid_decomposition_survival
-
-  print(body(timeROC_DEBUG)[[41]][[3]][[2]][[4]][[15]][[4]][[2]][[3]][[2]][[
-    3
-  ]][[1]])
-  body(timeROC_DEBUG)[[41]][[3]][[2]][[4]][[15]][[4]][[2]][[3]][[2]][[3]][[
-    1
-  ]] <<- substitute(compute_iid_decomposition_DEBUG)
-  print(body(timeROC_DEBUG)[[41]][[3]][[2]][[4]][[15]][[4]][[2]][[3]][[2]][[
-    3
-  ]][[1]])
-
-  print(body(compute_iid_decomposition_DEBUG)[[5]][[4]][[2]][[1]])
-  body(compute_iid_decomposition_DEBUG)[[5]][[4]][[2]][[1]] <<- substitute(
-    compute_iid_decomposition_survival_DEBUG
-  )
-  print(body(compute_iid_decomposition_DEBUG)[[5]][[4]][[2]][[1]])
-
-  # wrong division by St to get ipsw
-  print(body(compute_iid_decomposition_survival_DEBUG)[[28]])
-  body(compute_iid_decomposition_survival_DEBUG)[[28]] <<- substitute(
-    vect_Tisupt <- as.numeric(Mat_data[, c("T")] >= t) / St
-  )
-}
-
-
-# bugfix timeROC function
-bugfix_TimeROC_compute_iid_decomposition()
 
 # create list to save aucs
 aucs <- list()
