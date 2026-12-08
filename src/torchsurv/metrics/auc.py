@@ -844,6 +844,8 @@ class Auc:
 
         # element (i,k) = int_0^{T_i} M_Ck(t) / S dt, where M_Ck(t) = I(delta_k = 0, T_k <= t) - int_0^t dLambda_c(u)
         integral_m_div_s = self._integral_censoring_martingale_divided_survival()
+        one_plus_m = 1 + integral_m_div_s
+        rowsum_one_plus_m = one_plus_m.sum(dim=1)
 
         # element (i, t) = f_i1t = I(T_i <= t, delta_i = 1) * W(T_i) (if incident, condition for case is T_i = t)
         f = self.is_case * self.weight.unsqueeze(1).expand(-1, n_times)
@@ -867,24 +869,22 @@ class Auc:
             # h*_t = 1 / n^2 * sum_i sum_j h_tij
             H_t = (1 / (n_samples**2)) * torch.sum(h_t)
 
-            # phi*(t), eq.bottom page 3 of Supplementary Material of Blanche et al. (2013)
-            phi = self._phi_blanche(
-                h_t,
-                H_t,
-                f[:, index_t],
-                F[index_t],
-                S[index_t],
-                integral_m_div_s,
-                ipsw[:, index_t],
-                n_samples,
-            )
-
-            # sum of phi
+            # phi*(t), eq. bottom page 3 of Supplementary Material of Blanche et al. (2013), is
+            # phi_ijk = (v_ik + h_tij * u_ik) / (S(t) F_1t) with u_ik = 1 + integral_m_div_s[i, k] and
+            # v_ik = -H_t ((u_ik f_i1t - F_1t) / F_1t + ipsw_it). Its three marginal sums only need
+            # row sums and matrix-vector products, so the n x n x n tensor is never formed.
+            f_t, F_t, ipsw_t = f[:, index_t], F[index_t], ipsw[:, index_t]
+            h_rowsum = h_t.sum(dim=1)
+            v_rowsum = -H_t * ((rowsum_one_plus_m * f_t - n_samples * F_t) / F_t + n_samples * ipsw_t)
+            v_colsum = -H_t * ((one_plus_m.T @ f_t - n_samples * F_t) / F_t + ipsw_t.sum())
             sum_phi = (
-                torch.sum(phi, axis=(1, 2))  # sum_j sum_k phi_ijk = Les_sum_jk_a_i_fixe * n_samples in Blanche's code
-                + torch.sum(phi, axis=(0, 2))  # sum_i sum_k phi_ijk = Les_sum_ik_a_j_fixe * n_samples in Blanche's code
-                + torch.sum(phi, axis=(0, 1))  # sum_i sum_j phi_ijk = Les_sum_ij_a_k_fixe * n_samples in Blanche's code
-            )
+                # sum_j sum_k phi_ijk = Les_sum_jk_a_i_fixe * n_samples in Blanche's code
+                (n_samples * v_rowsum + h_rowsum * rowsum_one_plus_m)
+                # sum_i sum_k phi_ijk = Les_sum_ik_a_j_fixe * n_samples in Blanche's code
+                + (v_rowsum.sum() + h_t.T @ rowsum_one_plus_m)
+                # sum_i sum_j phi_ijk = Les_sum_ij_a_k_fixe * n_samples in Blanche's code
+                + (n_samples * v_colsum + one_plus_m.T @ h_rowsum)
+            ) / (S[index_t] * F_t)
 
             # estimate of influence function
             hat_IF = 1 / (n_samples**2) * sum_phi
@@ -944,40 +944,6 @@ class Auc:
         )
 
         return torch.cumsum(d_censoring_martingale_div_s, dim=0)
-
-    # pylint: disable=invalid-name
-    @staticmethod
-    def _phi_blanche(
-        h_t: torch.Tensor,
-        H_t: torch.Tensor,
-        f_t: torch.Tensor,
-        F_t: torch.Tensor,
-        S_t: torch.Tensor,
-        integral_m_div_s: torch.Tensor,
-        ipsw_t: torch.Tensor,
-        n_samples: int,
-    ) -> torch.Tensor:
-        """Compute the three components of the influence function."""
-
-        phi = torch.zeros(
-            (n_samples, n_samples, n_samples),
-            dtype=h_t.dtype,
-            device=h_t.device,
-        )
-        for i in range(n_samples):
-            _phi = 1 + integral_m_div_s[:, i]
-            _phi *= f_t
-            _phi -= F_t
-            _phi /= F_t
-            _phi += ipsw_t
-            _phi *= -H_t
-            _phi = _phi.unsqueeze(1).expand(-1, n_samples)
-            _phi = _phi + (h_t * ((1 + integral_m_div_s[:, i]).unsqueeze(1).expand(-1, n_samples)))
-            _phi /= S_t * F_t
-
-            phi[:, :, i] = _phi
-
-        return phi
 
     def _bootstrap_auc(self, metric: str, n_bootstraps: int, other: Auc | None = None) -> torch.Tensor:
         """Compute bootstrap samples of the AUC.
