@@ -837,10 +837,11 @@ class Auc:
         # Expand arrays to (n_samples, n_times) shape
         time_long = torch.unsqueeze(self.time, dim=1).expand((n_samples, n_times))
         new_time_long = self.new_time.unsqueeze(0).expand(n_samples, n_times)
-        survival_long = S.unsqueeze(0).expand(n_samples, n_times)
 
-        # element (i, t) = I(T_i > t) / S(t)
-        ipsw = (time_long >= new_time_long) / survival_long
+        # element (i, t) = I(T_i > t) / P(T > t), with the empirical fraction of observed times
+        # beyond t (= S(t) G(t)) as in timeROC; dividing by S(t) alone leaves out G(t)
+        is_beyond = (time_long > new_time_long).float()
+        ipsw = is_beyond / is_beyond.mean(dim=0)
 
         # element (i,k) = int_0^{T_i} M_Ck(t) / S dt, where M_Ck(t) = I(delta_k = 0, T_k <= t) - int_0^t dLambda_c(u)
         integral_m_div_s = self._integral_censoring_martingale_divided_survival()
