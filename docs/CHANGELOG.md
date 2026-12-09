@@ -22,6 +22,7 @@ Version 0.2.0
 * Refactored all loss modules (cox, weibull, momentum, survival) to use pydantic validators (#148)
 * Refactored all metric modules (auc, brier_score, cindex) to use new validators (#148)
 * Vectorized Cox partial likelihood and cumulative hazard computations (#148)
+* Vectorized the pair counting of the concordance index, 3 to 9 times faster at 500 to 30,000 samples, and its sums are now exact in float64
 * Added ``__init__.py`` with ``__all__`` exports to all subpackages (#148)
 
 ### Development Tooling

@@ -16,6 +16,9 @@ __all__ = ["ConcordanceIndex"]
 class ConcordanceIndex:
     """Compute the Concordance Index (C-index) for survival models."""
 
+    # Largest number of elements of the pairwise comparisons computed at once
+    _MAX_BLOCK_ELEMENTS = 2**22
+
     def __init__(
         self,
         tied_tol: float = 1e-8,
@@ -196,66 +199,55 @@ class ConcordanceIndex:
             _surv = SurvivalInputs(event=event, time=time)
             event, time = _surv.event, _surv.time
 
-        # find comparable pairs
-        comparable = self._get_comparable_and_tied_time(event, time)
-
         # get order index by time
         order = torch.argsort(time)
-
-        # Initialize variables to count concordant, discordant, and tied risk pairs
-        concordant, discordant, tied_risk = [], [], []
-
-        # Initialize numerator and denominator for calculating the concordance index
-        numerator: float | torch.Tensor = 0.0
-        denominator: float | torch.Tensor = 0.0
-
-        # Iterate through the comparable items over time
-        # (dictionary with indices that have an event occurred at time and boolean masks of comparable pair a time)
-        for ind, mask in comparable.items():
-            # Extract risk score, event indicator and weight for the current sample
-            est_i, event_i, w_i = (
-                estimate[order[ind], order[ind]],
-                event[order[ind]],
-                weight_squared[order[ind]],
+        sorted_time, sorted_event = time[order], event[order]
+        n = len(time)
+        # Groups of equal times in sorted order
+        new_group = torch.ones(n, dtype=torch.bool, device=time.device)
+        new_group[1:] = sorted_time[1:] != sorted_time[:-1]
+        group = torch.cumsum(new_group, 0) - 1
+        group_start = torch.nonzero(new_group).squeeze(1)
+        group_end = torch.cat((group_start[1:], torch.tensor([n], device=time.device)))[group]
+        # Events, except a sample alone in the last time group, which has nothing to compare to
+        events = torch.nonzero(sorted_event & (group_start[group] < n - 1)).squeeze(1)
+        if len(events) == 0:
+            raise ValueError("No comparable pairs, denominator is 0.")
+        # Count comparable, concordant and tied pairs of each event over blocks of events, which
+        # bounds the memory of the pairwise comparisons.
+        position = torch.arange(n, device=time.device)
+        n_comparable, n_concordant, n_tied = [], [], []
+        for block in torch.split(events, max(1, self._MAX_BLOCK_ELEMENTS // n)):
+            # Every later time group, and the censored samples of the event's own group
+            comparable = (position >= group_end[block].unsqueeze(1)) | (
+                (group == group[block].unsqueeze(1)) & ~sorted_event
             )
-
-            # Extract risk score of comparable pairs and the number of comparable samples
-            est_j, n = estimate[order[mask], order[ind]], mask.sum()
-
-            # Check that the current sample is uncensored
-            assert event_i, f"Got censored sample at index {order[ind]}, but expected uncensored"
-
-            # Identify tied pairs based on a tolerance (ties)
-            ties = torch.absolute(est_j.float() - est_i.float()) <= self.tied_tol  # ties
-            n_ties = ties.sum()
-
-            # Identify concordant pairs
-            con = est_j < est_i
-            n_con = con[~ties].sum()
-
-            # Update numerator and denominator for concordance index calculation
-            numerator += w_i * n_con + 0.5 * w_i * n_ties
-            denominator += w_i * n
-
-            # Update counts for tied, concordant, and discordant pairs
-            tied_risk.append(w_i * n_ties)
-            concordant.append(w_i * n_con)
-            discordant.append(w_i * n - w_i * n_con - w_i * n_ties)
-
+            est_i = estimate[order[block], order[block]].unsqueeze(1)
+            est_j = estimate[order.unsqueeze(1), order[block]].T
+            ties = (est_j.float() - est_i.float()).abs() <= self.tied_tol
+            n_comparable.append(comparable.sum(1))
+            n_tied.append((ties & comparable).sum(1))
+            n_concordant.append((comparable & ~ties & (est_j < est_i)).sum(1))
+        n_comparable, n_concordant, n_tied = map(torch.cat, (n_comparable, n_concordant, n_tied))
+        w = weight_squared[order[events]]
+        concordant, tied_risk = w * n_concordant, w * n_tied
+        discordant = w * n_comparable - concordant - tied_risk
+        # Sum in double so that the result does not depend on float32 rounding of long running sums
+        numerator = (concordant.double() + 0.5 * tied_risk.double()).sum().to(w.dtype)
+        cindex = numerator / (w.double() * n_comparable).sum().to(w.dtype)
         # Create/overwrite internal attributes states
         if instate:
             self.time = time
             self.event = event
             self.estimate = estimate
-            self.cindex = numerator / denominator
-            self.concordant = torch.stack(concordant, dim=0)
-            self.discordant = torch.stack(discordant, dim=0)
-            self.tied_risk = torch.stack(tied_risk, dim=0)
+            self.cindex = cindex
+            self.concordant = concordant
+            self.discordant = discordant
+            self.tied_risk = tied_risk
             self.weight = weight
             self.weight_squared = weight_squared
             self.tmax = tmax
-
-        return numerator / denominator  # cindex
+        return cindex
 
     def confidence_interval(
         self,
@@ -769,75 +761,6 @@ class ConcordanceIndex:
                 )
 
         return torch.stack(cindexes)
-
-    @staticmethod
-    def _get_comparable_and_tied_time(
-        event: torch.Tensor,
-        time: torch.Tensor,
-    ) -> dict[int, torch.Tensor]:
-        """Identify comparable pairs and count tied time pairs.
-        The function iterates through the sorted time points to identify comparable samples
-        (those with the same time point) and count the number of tied time points.
-
-        Returns:
-            Tuple[torch.Tensor, torch.Tensor]:
-                - comparable (torch.Tensor): Dictionary containing indices as keys
-                and boolean masks as values, indicating which samples are comparable.
-                - tied_time (torch.Tensor): Number of tied time points.
-
-        Note:
-        - 'comparable' dictionary maps indices to boolean masks, where True indicates
-        that the corresponding sample is comparable to others at the same time point.
-        - 'tied_time' counts the total number of tied time points.
-
-        """
-        # Number of samples
-        n_samples = len(time)
-
-        # Sort indices based on time
-        order = torch.argsort(time)
-
-        # Initialize dictionary to store comparable samples
-        comparable = {}
-
-        # Initialize count
-        tied_time = 0
-
-        # Initialize index for storing unique values
-        i = 0
-
-        # Iterate through the sorted time points
-        while i < n_samples - 1:
-            time_i = time[order[i]]
-
-            # Find the range of samples with the same time point
-            start = i + 1
-            end = start
-            while end < n_samples and time[order[end]] == time_i:
-                end += 1
-
-            # check for tied event times
-            event_at_same_time = event[order[i:end]]
-            censored_at_same_time = torch.logical_not(event_at_same_time)
-
-            # Iterate through the sample with the same time point
-            for j in range(i, end):
-                # If event occurred at time
-                if event[order[j]]:
-                    # Create a boolean mask for comparability
-                    mask = torch.zeros_like(time).bool()
-                    mask[end:] = True
-
-                    # Store the comparability mask for the event
-                    mask[i:end] = censored_at_same_time
-                    comparable[j] = mask
-                    tied_time += censored_at_same_time.sum()
-            i = end
-
-        if len(comparable) == 0:
-            raise ValueError("No comparable pairs, denominator is 0.")
-
-        return comparable
 
     @staticmethod
     def _update_weight(
