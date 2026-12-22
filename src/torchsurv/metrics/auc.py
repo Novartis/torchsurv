@@ -249,8 +249,8 @@ class Auc:
         estimate_diff = torch.cat((torch.full((1, n_times), float("inf")), estimate), dim=0)
         is_tied = torch.abs(torch.diff(estimate_diff, dim=0)) <= self.tied_tol
 
-        # initialize empty tensor to store auc
-        auc = torch.zeros_like(new_time)
+        # initialize empty tensor to store auc, with a floating dtype also if new_time is an integer tensor
+        auc = torch.zeros_like(new_time, dtype=torch.result_type(new_time, 1.0))
 
         # iterate over time
         for i in range(n_times):
@@ -852,7 +852,7 @@ class Auc:
         F = 1 / n_samples * torch.sum(f, dim=0)
 
         # initialize empty tensor to store standard error of auc
-        auc_se = torch.zeros_like(self.new_time)
+        auc_se = torch.zeros_like(self.auc)
 
         # iterate over time
         for index_t in range(n_times):
@@ -1201,10 +1201,10 @@ class Auc:
         weight: torch.Tensor,
         weight_new_time: torch.Tensor,
     ) -> torch.Tensor:
-        # if weight was not specified, weight of 1
+        # if weight was not specified, weight of 1, with a floating dtype also for integer times
         if weight is None:
-            weight = torch.ones_like(time)
-            weight_new_time = torch.ones_like(new_time)
+            weight = torch.ones_like(time, dtype=torch.result_type(time, 1.0))
+            weight_new_time = torch.ones_like(new_time, dtype=torch.result_type(new_time, 1.0))
 
         return weight, weight_new_time
 
