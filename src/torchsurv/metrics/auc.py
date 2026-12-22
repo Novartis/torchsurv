@@ -1178,7 +1178,8 @@ class Auc:
 
             # for time-dependent estimate, select those corresponding to new time
             if estimate.ndim == 2 and estimate.size(1) > 1:
-                estimate = estimate[:, sorted_unique_indices]
+                # The indices refer to time[mask], but estimate has a column for each original subject.
+                estimate = estimate[:, torch.nonzero(mask).flatten()[sorted_unique_indices]]
 
         return estimate, new_time, weight, weight_new_time
 
