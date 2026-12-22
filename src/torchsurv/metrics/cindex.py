@@ -8,6 +8,7 @@ import torch
 from scipy import stats
 from torchmetrics import regression
 
+from torchsurv.metrics._permutation import _permutation_p_value
 from torchsurv.tools.validators import SurvivalInputs
 
 __all__ = ["ConcordanceIndex"]
@@ -39,7 +40,7 @@ class ConcordanceIndex:
             >>> cindex.confidence_interval()  # default: Noether, two_sided
             tensor([0.3251, 0.7423])
             >>> cindex.p_value(method="bootstrap", alternative="greater")
-            tensor(0.2620)
+            tensor(0.2670)
         """
         self.tied_tol = tied_tol
 
@@ -347,6 +348,8 @@ class ConcordanceIndex:
         standard error estimated using the Noether's method :cite:p:`Pencina2004`.
         The bootstrap p-value is derived by permuting risk predictions to estimate
         the sampling distribution under the null hypothesis.
+        The p-value counts the permutations at least as extreme as the observed data, and the observed data
+        itself. The two-sided p-value is twice the smaller of the two one-sided p-values, capped at 1.
 
         Args:
             method (str):
@@ -375,7 +378,7 @@ class ConcordanceIndex:
             >>> cindex.p_value()  # default: Noether, two_sided
             tensor(0.7516)
             >>> cindex.p_value(method="bootstrap", alternative="greater")
-            tensor(0.2620)
+            tensor(0.2670)
 
         """
 
@@ -585,19 +588,7 @@ class ConcordanceIndex:
         assert self.cindex is not None
         cindex0 = self._bootstrap_cindex(metric="p_value", n_bootstraps=n_bootstraps)
 
-        # Derive p-value
-        p = (torch.tensor(1) + torch.sum(cindex0 <= self.cindex)) / torch.tensor(n_bootstraps + 1)
-        if alternative == "two_sided":
-            if self.cindex >= torch.tensor(0.5):
-                p = torch.tensor(1.0) - p
-            p *= torch.tensor(2.0)
-            p = torch.min(
-                torch.tensor(1.0, device=self.cindex.device), p
-            )  # in case very small bootstrap sample size is used
-        elif alternative == "greater":
-            p = torch.tensor(1.0) - p
-
-        return p
+        return _permutation_p_value(self.cindex, cindex0, alternative)
 
     # pylint: disable=W0212
     def _compare_noether(self, other: ConcordanceIndex) -> torch.Tensor:

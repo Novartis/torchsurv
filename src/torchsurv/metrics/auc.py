@@ -7,6 +7,7 @@ import torch
 from scipy import stats
 from torchmetrics import regression
 
+from torchsurv.metrics._permutation import _permutation_p_value
 from torchsurv.stats import kaplan_meier
 from torchsurv.tools.validators import NewTimeInputs, SurvivalInputs
 
@@ -440,6 +441,8 @@ class Auc:
         and using the standard error estimated using :cite:t:`Blanche2013b` method.
         The bootstrap p-value is derived by permuting risk predictions to estimate
         the sampling distribution under the null hypothesis.
+        The p-value counts the permutations at least as extreme as the observed data, and the observed data
+        itself. The two-sided p-value is twice the smaller of the two one-sided p-values, capped at 1.
 
         Args:
             method (str):
@@ -468,7 +471,7 @@ class Auc:
             >>> auc.p_value()  # Default: Blanche, two_sided
             tensor([0.1360, 0.7826, 0.4089])
             >>> auc.p_value(method="bootstrap", alternative="greater")
-            tensor([0.2400, 0.5800, 0.7380])
+            tensor([0.3590, 0.6740, 0.8290])
 
         """
 
@@ -725,28 +728,7 @@ class Auc:
         assert self.auc is not None
         auc0 = self._bootstrap_auc(metric="p_value", n_bootstraps=n_bootstraps)
 
-        # initialize empty tensor to store p-values
-        p_values = torch.zeros_like(self.auc)
-
-        # iterate over time
-        for index_t, _ in enumerate(self.auc):
-            # Derive p-value
-            p = (torch.tensor(1.0) + torch.sum(auc0[:, index_t] <= self.auc[index_t])) / torch.tensor(
-                n_bootstraps + 1.0
-            )
-            if alternative == "two_sided":
-                if self.auc[index_t] >= torch.tensor(0.5):
-                    p = torch.tensor(1.0) - p
-                p *= torch.tensor(2.0)
-                p = torch.min(
-                    torch.tensor(1.0, device=self.auc.device), p
-                )  # in case very small bootstrap sample size is used
-            elif alternative == "greater":
-                p = torch.tensor(1.0) - p
-
-            p_values[index_t] = p
-
-        return p_values
+        return _permutation_p_value(self.auc, auc0, alternative)
 
     def _compare_blanche(self, other: Auc) -> torch.Tensor:
         """Student t-test for dependent samples given Blanche's standard error to

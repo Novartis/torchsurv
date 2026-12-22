@@ -6,6 +6,7 @@ import warnings
 import torch
 from scipy import stats
 
+from torchsurv.metrics._permutation import _permutation_p_value
 from torchsurv.tools.validators import NewTimeInputs, SurvivalInputs
 
 __all__ = ["BrierScore"]
@@ -35,8 +36,8 @@ class BrierScore:
                     [0.3866, 0.4876, 0.5437, 0.3394, 0.5965, 0.4847, 0.4137, 0.4443, 0.3520,
                      0.3285]])
             >>> brier_score.p_value()  # default: bootstrap permutation test, two-sided
-            tensor([1.0000, 0.7860, 1.0000, 0.3840, 1.0000, 1.0000, 0.3840, 1.0000, 0.7000,
-                    0.2380])
+            tensor([1.0000, 0.7860, 0.0960, 0.3840, 0.5760, 0.8880, 0.3840, 0.4520, 0.7000,
+                    0.2580])
         """
         self.order_time: torch.Tensor | None = None
         self.time: torch.Tensor | None = None
@@ -346,6 +347,8 @@ class BrierScore:
         be provided.
         The bootstrap p-value is derived by permuting survival function's predictions
         to estimate the the sampling distribution under the null hypothesis.
+        The p-value counts the permutations at least as extreme as the observed data, and the observed data
+        itself. The two-sided p-value is twice the smaller of the two one-sided p-values, capped at 1.
 
         Args:
             method (str):
@@ -379,8 +382,8 @@ class BrierScore:
             tensor([0.3465, 0.5310, 0.4222, 0.4582, 0.3601, 0.3395, 0.2285, 0.1975, 0.3120,
                     0.3883])
             >>> brier_score.p_value()  # Default: bootstrap, two_sided
-            tensor([1.0000, 0.0560, 1.0000, 1.0000, 1.0000, 1.0000, 0.8320, 0.8620, 1.0000,
-                    1.0000])
+            tensor([0.3880, 0.0860, 0.3100, 0.2920, 0.4060, 0.2120, 0.8320, 0.8620, 0.3680,
+                    0.2100])
             >>> brier_score.p_value(
             ...     method="parametric", alternative="less", null_value=0.3
             ... )  # H0: bs = 0.3, Ha: bs < 0.3
@@ -589,26 +592,7 @@ class BrierScore:
         assert self.brier_score is not None
         brierscore0 = self._bootstrap_brier_score(metric="p_value", n_bootstraps=n_bootstraps)
 
-        # initialize empty tensor to store p-values
-        p_values = torch.zeros_like(self.brier_score)
-
-        # iterate over time
-        for index_t, brier_score_t in enumerate(self.brier_score):
-            # Derive p-value
-            p = (1 + torch.sum(brierscore0[:, index_t] <= brier_score_t)) / (n_bootstraps + 1)
-            if alternative == "two_sided":
-                if brier_score_t >= 0.5:
-                    p = 1 - p
-                p *= 2
-                p = torch.min(
-                    torch.tensor(1.0, device=self.brier_score.device), p
-                )  # in case very small bootstrap sample size is used
-            elif alternative == "greater":
-                p = 1 - p
-
-            p_values[index_t] = p
-
-        return p_values
+        return _permutation_p_value(self.brier_score, brierscore0, alternative)
 
     def _compare_parametric(self, other: BrierScore) -> torch.Tensor:
         """Student t-test for paired samples assuming that
