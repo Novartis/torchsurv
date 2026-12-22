@@ -16,6 +16,7 @@ Version 0.2.0
 * Fixed IPCW device mismatch issue (#147)
 * Fixed the Brier score zero-standard-error warning, which tested the reduced vector rather than each element and so only fired when every standard error was zero (#167)
 * Fixed the bootstrap confidence interval of the concordance index with IPCW weights, which resampled subjects but not their weights (#172)
+* Fixed the import of ``torchsurv`` after a clean install: ``pandas`` is now a runtime dependency, and ``torch.jit.script``, which torch 2.16 removed, is no longer called at import (#179)
 
 ### Core Refactoring
 
