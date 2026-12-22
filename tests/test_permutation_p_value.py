@@ -84,7 +84,7 @@ def test_two_sided_doubles_the_smaller_tail(alternative, expected):
     torch.testing.assert_close(_permutation_p_value(observed, null, alternative), torch.tensor(expected))
 
 
-@pytest.mark.parametrize("dtype", [torch.float32, torch.float64])
+@pytest.mark.parametrize("dtype", [torch.bfloat16, torch.float16, torch.float32, torch.float64])
 @pytest.mark.parametrize("alternative", ALTERNATIVES)
 def test_rounding_does_not_break_ties(dtype, alternative):
     """Draws one rounding step away from the observed statistic are ties."""
@@ -92,6 +92,33 @@ def test_rounding_does_not_break_ties(dtype, alternative):
     null = torch.stack([torch.nextafter(observed, torch.tensor(end, dtype=dtype)) for end in (0.0, 1.0)])
     assert null[0] < observed < null[1]
     torch.testing.assert_close(_permutation_p_value(observed, null, alternative), torch.ones_like(observed))
+
+
+@pytest.mark.parametrize("dtype", [torch.bfloat16, torch.float16, torch.float32, torch.float64])
+def test_distinct_draws_are_not_ties(dtype):
+    """The tolerance for rounding stays small in low precision."""
+    observed = torch.tensor(0.5, dtype=dtype)
+    null = torch.full((3,), 0.45, dtype=dtype)
+    torch.testing.assert_close(_permutation_p_value(observed, null, "greater"), torch.tensor(0.25, dtype=dtype))
+
+
+@pytest.mark.parametrize("dtype", [torch.bfloat16, torch.float16])
+@pytest.mark.parametrize("alternative", ALTERNATIVES)
+def test_many_draws_in_half_precision(dtype, alternative):
+    """65537 is larger than the largest float16."""
+    observed = torch.tensor(0.5, dtype=dtype)
+    p_value = _permutation_p_value(observed, observed.expand(65536), alternative)
+    torch.testing.assert_close(p_value, torch.ones_like(observed))
+
+
+@pytest.mark.parametrize("alternative", ALTERNATIVES)
+def test_integer_evaluation_time(alternative):
+    """The AUC takes the dtype of ``new_time``, the p-value stays a floating-point number."""
+    auc = Auc()
+    event = torch.ones(4, dtype=torch.bool)
+    auc(torch.zeros(4), event, torch.tensor([1.0, 2.0, 3.0, 4.0]), new_time=torch.tensor([1]))
+    p_value = auc.p_value(method="bootstrap", alternative=alternative, n_bootstraps=9)
+    torch.testing.assert_close(p_value, torch.ones(1))
 
 
 @pytest.mark.parametrize("alternative", ALTERNATIVES)
