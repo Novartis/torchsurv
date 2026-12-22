@@ -1,4 +1,6 @@
 import os
+import subprocess
+import sys
 
 import torch
 
@@ -8,6 +10,9 @@ from torchsurv.metrics.cindex import ConcordanceIndex
 
 # set seed for reproducibility
 torch.manual_seed(42)
+
+# torch 2.16 removed torch.jit.script
+HAS_TORCHSCRIPT = hasattr(torch.jit, "script")
 
 # Disable TorchScript JIT
 os.environ["PYTORCH_JIT"] = "0"
@@ -31,14 +36,16 @@ class TestTorchCompile:
         time = torch.randint(low=1, high=100, size=(self.N,), dtype=torch.float)
 
         ccox = torch.compile(cox, backend="eager")  # compiled version of cox
-        scox = torch.jit.script(cox)  # scripted version of cox
 
         loss_cox = cox(log_hz, event, time, ties_method="efron")
-        loss_scox = scox(log_hz, event, time, ties_method="efron")
         loss_ccox = ccox(log_hz, event, time, ties_method="efron")
 
-        assert torch.allclose(loss_cox, loss_scox, rtol=1e-3, atol=1e-3), "scripted failed"
         assert torch.allclose(loss_cox, loss_ccox, rtol=1e-3, atol=1e-3), "compiled failed"
+
+        if HAS_TORCHSCRIPT:
+            scox = torch.jit.script(cox)  # scripted version of cox
+            loss_scox = scox(log_hz, event, time, ties_method="efron")
+            assert torch.allclose(loss_cox, loss_scox, rtol=1e-3, atol=1e-3), "scripted failed"
 
     def test_weibull_equivalence(self):
         """
@@ -51,14 +58,16 @@ class TestTorchCompile:
         time = torch.randint(low=1, high=100, size=(self.N,), dtype=torch.float)
 
         cweibull = torch.compile(weibull, backend="eager")  # compiled version of weibull
-        sweibull = torch.jit.script(weibull)  # scripted version of weibull
 
         loss_weibull = weibull(log_hz, event, time)
         loss_cweibull = cweibull(log_hz, event, time)
-        loss_sweibull = sweibull(log_hz, event, time)
 
-        assert torch.allclose(loss_weibull, loss_sweibull, rtol=1e-3, atol=1e-3), "scripted failed"
         assert torch.allclose(loss_weibull, loss_cweibull, rtol=1e-3, atol=1e-3), "compiled failed"
+
+        if HAS_TORCHSCRIPT:
+            sweibull = torch.jit.script(weibull)  # scripted version of weibull
+            loss_sweibull = sweibull(log_hz, event, time)
+            assert torch.allclose(loss_weibull, loss_sweibull, rtol=1e-3, atol=1e-3), "scripted failed"
 
     def test_cindex_jit(self):
         """
@@ -77,3 +86,12 @@ class TestTorchCompile:
 
         assert torch.isfinite(result), f"cindex result not finite: {result}"
         assert torch.isfinite(result_compiled), f"compiled cindex result not finite: {result_compiled}"
+
+    def test_import_without_torchscript(self):
+        """
+        whether torchsurv can be imported when torch.jit.script does not exist (torch >= 2.16)
+        """
+
+        code = "import torch, torchmetrics; vars(torch.jit).pop('script', None); import torchsurv"
+        result = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, check=False)
+        assert result.returncode == 0, result.stderr
