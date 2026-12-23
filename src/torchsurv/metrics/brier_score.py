@@ -6,7 +6,7 @@ import warnings
 import torch
 from scipy import stats
 
-from torchsurv.metrics._permutation import _permutation_p_value
+from torchsurv.metrics._permutation import _permutation_p_value, _single_precision
 from torchsurv.tools.validators import NewTimeInputs, SurvivalInputs
 
 __all__ = ["BrierScore"]
@@ -405,7 +405,7 @@ class BrierScore:
         if method == "parametric":
             pvalue = self._p_value_parametric(alternative, null_value)
         elif method == "bootstrap":
-            pvalue = self._p_value_bootstrap(alternative, n_bootstraps)
+            pvalue = self._in_single_precision()._p_value_bootstrap(alternative, n_bootstraps)
         else:
             raise ValueError(f"Method {method} not implemented. Please choose either 'parametric' or 'bootstrap'.")
         return pvalue
@@ -592,7 +592,22 @@ class BrierScore:
         assert self.brier_score is not None
         brierscore0 = self._bootstrap_brier_score(metric="p_value", n_bootstraps=n_bootstraps)
 
-        return _permutation_p_value(self.brier_score, brierscore0, alternative)
+        # the largest relative rounding error seen against exact values was about 3 eps
+        tol = 8 * torch.finfo(self.brier_score.dtype).eps * self.brier_score.abs()
+        return _permutation_p_value(self.brier_score, brierscore0, alternative, tol=tol)
+
+    def _in_single_precision(self) -> BrierScore:
+        """The metric, or a copy evaluated in single precision if it was in half precision.
+
+        Draws that differ can have the same Brier score in half precision.
+        """
+        assert self.estimate is not None
+        estimate = _single_precision(self.estimate)
+        if estimate is self.estimate:
+            return self
+        metric = copy.copy(self)
+        metric(estimate, self.event, self.time, self.new_time, self.weight, self.weight_new_time)
+        return metric
 
     def _compare_parametric(self, other: BrierScore) -> torch.Tensor:
         """Student t-test for paired samples assuming that

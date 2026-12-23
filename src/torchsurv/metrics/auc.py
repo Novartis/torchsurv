@@ -7,7 +7,7 @@ import torch
 from scipy import stats
 from torchmetrics import regression
 
-from torchsurv.metrics._permutation import _permutation_p_value
+from torchsurv.metrics._permutation import _permutation_p_value, _single_precision
 from torchsurv.stats import kaplan_meier
 from torchsurv.tools.validators import NewTimeInputs, SurvivalInputs
 
@@ -485,7 +485,7 @@ class Auc:
         if method == "blanche":
             pvalue = self._p_value_blanche(alternative)
         elif method == "bootstrap":
-            pvalue = self._p_value_bootstrap(alternative, n_bootstraps)
+            pvalue = self._in_single_precision()._p_value_bootstrap(alternative, n_bootstraps)
         else:
             raise ValueError("Method not implemented. Please choose either 'blanche' or 'bootstrap'.")
         return pvalue
@@ -728,7 +728,34 @@ class Auc:
         assert self.auc is not None
         auc0 = self._bootstrap_auc(metric="p_value", n_bootstraps=n_bootstraps)
 
-        return _permutation_p_value(self.auc, auc0, alternative)
+        return _permutation_p_value(self.auc, auc0, alternative, tol=2 * self._rounding_error())
+
+    def _in_single_precision(self) -> Auc:
+        """The metric, or a copy evaluated in single precision if it was in half precision.
+
+        Draws that differ can have the same AUC in half precision.
+        """
+        assert self.auc_type is not None
+        assert self.weight is not None
+        assert self.new_time is not None
+        weight, new_time = _single_precision(self.weight), _single_precision(self.new_time)
+        if weight is self.weight and new_time is self.new_time:
+            return self
+        metric = copy.copy(self)
+        metric(self.estimate, self.event, self.time, self.auc_type, weight, new_time, self.weight_new_time)
+        return metric
+
+    def _rounding_error(self) -> float:
+        """Rounding error to allow for in the AUC: about twice the largest one seen against exact values.
+
+        The AUC has the dtype of ``new_time``, but the false positive rate is computed in the default dtype
+        and the true positive rate in that of the weights. The least precise of the three counts. The error
+        is that of rates up to 1, also if the AUC is small.
+        """
+        assert self.auc is not None
+        assert self.weight is not None
+        dtypes = (torch.get_default_dtype(), self.weight.dtype, self.auc.dtype)
+        return 2 * max(float(torch.finfo(dtype).eps) for dtype in dtypes if dtype.is_floating_point)
 
     def _compare_blanche(self, other: Auc) -> torch.Tensor:
         """Student t-test for dependent samples given Blanche's standard error to

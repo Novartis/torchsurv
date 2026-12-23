@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import copy
+import math
 import sys
 import warnings
 
@@ -8,7 +9,7 @@ import torch
 from scipy import stats
 from torchmetrics import regression
 
-from torchsurv.metrics._permutation import _permutation_p_value
+from torchsurv.metrics._permutation import _permutation_p_value, _single_precision
 from torchsurv.tools.validators import SurvivalInputs
 
 __all__ = ["ConcordanceIndex"]
@@ -392,7 +393,7 @@ class ConcordanceIndex:
         if method == "noether":
             pvalue = self._p_value_noether(alternative)
         elif method == "bootstrap":
-            pvalue = self._p_value_bootstrap(alternative, n_bootstraps)
+            pvalue = self._in_single_precision()._p_value_bootstrap(alternative, n_bootstraps)
         else:
             raise ValueError(f"Method {method} not implemented. Please choose either 'noether' or 'bootstrap'.")
         return pvalue
@@ -588,7 +589,36 @@ class ConcordanceIndex:
         assert self.cindex is not None
         cindex0 = self._bootstrap_cindex(metric="p_value", n_bootstraps=n_bootstraps)
 
-        return _permutation_p_value(self.cindex, cindex0, alternative)
+        return _permutation_p_value(self.cindex, cindex0, alternative, tol=2 * self._rounding_error() * self.cindex)
+
+    def _in_single_precision(self) -> ConcordanceIndex:
+        """The metric, or a copy evaluated in single precision if it was in half precision.
+
+        The draws are in single precision in any case, because ``time`` is stored in it. Half precision
+        cannot hold the numbers of pairs, so the observed value would not be comparable with them.
+        """
+        assert self.weight is not None
+        weight = _single_precision(self.weight)
+        if weight is self.weight:
+            return self
+        metric = copy.copy(self)
+        metric(self.estimate, self.event, self.time, weight, self.tmax)
+        return metric
+
+    def _rounding_error(self) -> float:
+        """Relative rounding error to allow for in the concordance index.
+
+        The numerator and the denominator are running sums over the events. With weights and distinct event
+        times, the error against exact values grew about as the square root of the number of subjects. With
+        many tied times it can be larger. Without weights the sums are numbers of pairs, in halves, which are
+        exact up to ``1 / eps``. Above that the error can be larger than allowed for here.
+        """
+        assert self.cindex is not None
+        assert self.time is not None
+        assert self.weight_squared is not None
+        n, eps = len(self.time), float(torch.finfo(self.cindex.dtype).eps)
+        unweighted = bool(torch.all((self.weight_squared == 0) | (self.weight_squared == 1)))
+        return 2 * eps * (1 if unweighted and n**2 * eps <= 2 else math.sqrt(n))
 
     # pylint: disable=W0212
     def _compare_noether(self, other: ConcordanceIndex) -> torch.Tensor:
