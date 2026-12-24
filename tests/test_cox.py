@@ -393,6 +393,35 @@ class TestCoxSurvivalLoss:
             atol=1e-8,
         )
 
+    def test_survival_function_before_first_time(self):
+        """test that the survival function is 1 before the first time used to fit"""
+
+        log_hz = torch.tensor([0.5, -0.2, 0.1, 0.3])
+        event = torch.tensor([True, False, True, True])
+        time = torch.tensor([2.0, 3.0, 4.0, 5.0])
+        new_log_hz = torch.tensor([0.15, -0.4])
+        new_time = torch.tensor([0.0, 1.0, 2.0, 4.5])
+
+        baseline_survival = baseline_survival_function(log_hz, event, time)
+        bsf = baseline_survival["baseline_survival"]
+        expected = torch.stack([torch.ones(2), torch.ones(2), bsf[[0, 0]], bsf[[2, 2]]], dim=1)
+        expected = expected ** torch.exp(new_log_hz).unsqueeze(1)
+
+        sf = survival_function_cox(baseline_survival, new_log_hz, new_time)
+        assert torch.allclose(sf, expected)
+
+        # time-varying log hazards
+        new_log_hz_tv = new_log_hz.unsqueeze(1).expand(-1, len(new_time))
+        sf_tv = survival_function_cox(baseline_survival, new_log_hz_tv, new_time)
+        assert torch.allclose(sf_tv, expected)
+
+        # with strata
+        strata = torch.tensor([0, 0, 1, 1])
+        baseline_survival = baseline_survival_function(log_hz, event, time, strata=strata)
+        sf_strata = survival_function_cox(baseline_survival, new_log_hz, new_time, torch.tensor([0, 1]))
+        assert torch.all(sf_strata[0, :2] == 1.0)
+        assert torch.all(sf_strata[1, :3] == 1.0)
+
     def test_survival_function_strata_lifelines(self):
         """test survival function with strata on gbsg datasets compared to lifelines"""
 

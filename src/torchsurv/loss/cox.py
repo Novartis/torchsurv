@@ -728,12 +728,14 @@ def survival_function_cox(
         # Index of last time_stratum value <= new_time (floor index)
         time_index = _searchsorted(time_stratum, new_time, right=True) - torch.tensor(1)
 
-        # If new_time is smaller than the first element of time_stratum,
-        # Clamp these cases to 0 so we use the earliest available time point.
-        time_index = time_index.clamp(min=0)
-
         # baseline survival at new_time
-        bs_stratum_new_time = bs_stratum[time_index]
+        # If new_time is smaller than the first element of time_stratum,
+        # no event has occurred yet and the baseline survival is 1.
+        bs_stratum_new_time = torch.where(
+            time_index < 0,
+            torch.ones_like(bs_stratum[:1]),
+            bs_stratum[time_index.clamp(min=0)],
+        )
 
         # survival at new_time
         if is_time_varying_log_hz:
