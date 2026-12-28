@@ -27,7 +27,7 @@ class GroupedDataset(torch.utils.data.Dataset):
 def collate_fn(batch):
     xs, ets, ids, starts = zip(*batch)  # unzip
 
-    # xs, stops get cats (because the dim differ by id)
+    # xs, stops get cats (because the dims differ by id)
     x = torch.cat(xs, dim=0)
     ids = torch.cat(ids, dim=0)
     starts = torch.cat(starts, dim=0)

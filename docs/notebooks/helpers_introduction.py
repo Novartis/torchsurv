@@ -19,7 +19,7 @@ def plot_losses(train_losses, val_losses, title: str = "Cox") -> None:
 
 
 class Custom_dataset(Dataset):
-    """ "Custom dataset for the GSBG2 brain cancer dataset"""
+    """Custom dataset for the GSBG2 brain cancer dataset"""
 
     # defining values in the constructor
     def __init__(self, df: pd.DataFrame):

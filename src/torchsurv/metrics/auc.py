@@ -911,13 +911,13 @@ class Auc:
         # find censoring events
         censoring = ~self.event
 
-        # Compute censoring hazard, denoted lambda_C in in Blanche et al's paper
+        # Compute censoring hazard, denoted lambda_C in Blanche et al's paper
         censoring_hazard = censoring / torch.arange(n_samples, 0, -1)
 
         # cumulative censoring hazard, denoted Lambda_C in Blanche et al's paper
         cumsum_censoring_hazard = torch.cumsum(censoring_hazard, dim=0)
 
-        # censoring martingale, denoted M_C in in Blanche et al's paper
+        # censoring martingale, denoted M_C in Blanche et al's paper
         censoring_martingale = torch.zeros((n_samples, n_samples), dtype=torch.float32)
         for i in range(n_samples):
             censoring_martingale[:, i] = censoring[i].float() * (self.time[i] <= self.time).float() - torch.cat(
@@ -927,7 +927,7 @@ class Auc:
                 )
             )
 
-        # derivative of censoring martingal, denoted d M_C in Blanche et al's paper
+        # derivative of censoring martingale, denoted d M_C in Blanche et al's paper
         d_censoring_martingale = torch.cat(
             (
                 censoring_martingale[0, :].view(1, -1),

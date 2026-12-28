@@ -93,7 +93,7 @@ class TestIPCW:
             ipcw = get_ipcw(train_event, train_time, test_time)
 
             # sksurv imposes survival data (event and time) for ipcw prediction
-            # instead of just time. And then force icpw to be 0 if event == False
+            # instead of just time. And then force ipcw to be 0 if event == False
             ipcw[~test_event] = 0.0
 
             # ipcw with sksurv

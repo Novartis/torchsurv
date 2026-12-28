@@ -70,7 +70,7 @@ html_theme_options = {
     "use_repository_button": True,
 }
 
-# latex_engine = 'xeltex'
+# latex_engine = 'xelatex'
 latex_elements = {
     "preamble": r"""
 \usepackage[T1]{fontenc}

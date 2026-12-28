@@ -272,7 +272,7 @@ class TestAUC:
                     assert all(conditions_p_value(auc_p_value[i]) for i in range(len(auc.auc)))
 
     def test_auc_compare(self):
-        "test compare function of auc behavesas expected."
+        "test compare function of auc behaves as expected."
         _ = torch.manual_seed(42)
         n = 128
         estimate_informative = torch.randn((n,), dtype=torch.float)  # estimate used to define time-to-event
