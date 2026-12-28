@@ -204,7 +204,7 @@ i <- i + 1
 #
 # gbsg
 
-# log likehoods
+# log likelihoods
 log_likelihoods[[i]] <- get_log_likelihood(
   formula = Surv(time, status) ~ age,
   data = gbsg,

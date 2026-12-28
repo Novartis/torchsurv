@@ -245,7 +245,7 @@ class BrierScore:
 
             where :math:`W(t) = t / t_2`.
 
-            The integral is estimated with the trapzoidal rule.
+            The integral is estimated with the trapezoidal rule.
 
         """
         assert self.new_time is not None
@@ -345,7 +345,7 @@ class BrierScore:
         To obtain the pointwise p-value, the Brier score under the null, bs0, must
         be provided.
         The bootstrap p-value is derived by permuting survival function's predictions
-        to estimate the the sampling distribution under the null hypothesis.
+        to estimate the sampling distribution under the null hypothesis.
 
         Args:
             method (str):

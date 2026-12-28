@@ -19,7 +19,7 @@ class Momentum(nn.Module):  # type: ignore[misc]
     r"""
     Survival framework to momentum update learning to decouple batch size during model training.
     Two networks are concurrently trained, an online network and a target network. The online network outputs batches
-    are concanetaed and used by the target network, so it virtually increase its batchsize.
+    are concatenated and used by the target network, so it virtually increases its batch size.
 
     The target network (k)is updated using an exponential momentum average (**EMA**) using parameters from the online network (q).
     The online network is trained using a memory bank of previously computed log hazards, but only tracking loss from current batch.
@@ -40,7 +40,7 @@ class Momentum(nn.Module):  # type: ignore[misc]
         hz_memory_bank = deque(maxlen=n * batch_size)  # Double-ended queue size n * batch_size
 
         for epoch in epochs:
-            hz_q = model_q(batch)  # Compute current estmate w/ ONLINE network (q)
+            hz_q = model_q(batch)  # Compute current estimate w/ ONLINE network (q)
             hz_loss = hz_memory_bank + hz_q  # Combine current log hz and memory bank
             loss = loss_function(hz_loss)  # Compute loss with pooled log hz
             loss.backward()  # Update online model (q) w/ PyTorch autograd

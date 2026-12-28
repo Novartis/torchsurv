@@ -79,7 +79,7 @@ class TestBrierScore:
             assert np.allclose(ibs.numpy(), ibs_survMetrics, rtol=1e-2, atol=1e-3)
 
     def test_brier_score_confidence_interval_pvalue(self):
-        """test brier score confidense interval and p value are as expected"""
+        """test brier score confidence interval and p value are as expected"""
         batch_container = DataBatchContainer()
         batch_container.generate_batches(
             n_batch=20,

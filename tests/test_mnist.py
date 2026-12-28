@@ -28,7 +28,7 @@ class LitMNIST(LightningModule):
         self.batch_size = 256
         self.num_workers = 4
 
-        # Model optimizisation
+        # Model optimization
         self.loss = neg_partial_log_likelihood
         self.cindex = ConcordanceIndex()
 
